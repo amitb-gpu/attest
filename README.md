@@ -164,6 +164,66 @@ Expected headline for the `c3373b81` fixture: `REVIEW`
 passed, engine hash passed, budget check abstained
 (engine hit `max_iter`, decision_grade False).
 
+Record the code, settings and files behind a result, at the end of the run:
+
+```sh
+python3 -m attest commit --ledger /tmp/my-records.jsonl \
+  --id h2o-run-1 --record "Draft report" --text "Error is 0.0357 kcal/mol" \
+  --code-sha 600b7727151147fb10e98f2e1bef4c17f5cf09c703d7f78479456b136fc57999 \
+  --config examples/fixtures/c3373b81_real_schema.json --skip note \
+  --artifact examples/fixtures/c3373b81_history_tail.csv
+```
+
+- Use `--code FILE` to hash the code itself. If that file changed after the
+  result was written, the commit is refused, because it may not be what ran.
+- Every value in the `--config` file goes into the log for good. Use `--skip NAME`
+  for anything private. Names that look like passwords or keys are refused.
+  File contents and folder paths are not recorded.
+- Nested settings get dotted names, such as `truncation.l1_kcal`. A defect's
+  `active_when` rule must use the same names.
+- A committed claim can be corrected only with `--replace`, and the old one
+  stays in the log. Runs that finish together can share a log on Linux and macOS.
+- `attest withdraw --ledger LOG --id ID --reason TEXT` takes a claim out of the
+  results, for example after splitting it in two. The log keeps the claim, and
+  every later report lists it with the reason. This is final: to bring the claim
+  back, record it under a new id.
+- The entry is as honest as the person who makes it. Attest cannot tell that
+  the settings are the ones that were used.
+
+When a defect is found later, `import-audit` adds it to the same log and
+`impact` classifies the committed claims.
+
+Find which claims rest on code with a known defect, and draft the notices:
+
+```sh
+python3 -m attest import-audit --dir tests/fixtures/synthetic --out /tmp/records.jsonl
+python3 -m attest impact --ledger /tmp/records.jsonl --defect S1 --out /tmp/impact
+cat /tmp/impact/IMPACT.md
+```
+
+`import-audit` reads up to four CSV files; `attest/audit_import.py` lists their
+columns. The example data is invented. Each claim gets one class per defect,
+from fixed rules:
+
+| Class | Meaning |
+|---|---|
+| `EXPOSED_ACTIVE` | The code has the defect, and a recorded setting shows it was active. |
+| `EXPOSED_REVIEW` | The code has the defect, and nothing recorded settles whether it was active. |
+| `EXPOSED_INACTIVE` | The code has the defect, and a recorded setting shows it was not active. |
+| `NOT_EXPOSED` | No code version behind the claim has the defect, or the claim states why it used none of this code. |
+| `UNDETERMINED` | A code version behind the claim was not assessed for the defect. |
+| `UNTRACEABLE` | No known code version is recorded for the claim, and nothing says that none was used. |
+
+A defect can have two rules, each comparing one recorded setting with a value.
+Use `active_when` if the setting decides the matter both ways, as in
+`smoothing > 0`. Use `possible_when` if the setting can only rule the defect
+out, as in `station in ["north", "south"]`: false clears it, and true leaves it
+at `EXPOSED_REVIEW`. With both, only `possible_when` can clear the defect.
+
+Exposure is not harm: a person still decides whether an active defect changes
+the claim. Records are kept in an append-only, hash-chained file, and every
+report quotes its head hash.
+
 Run the full test suite:
 
 ```sh
