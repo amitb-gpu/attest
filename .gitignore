@@ -6,3 +6,4 @@ ledger.json
 *.bat
 *.key
 .env
+local_fixtures/

@@ -1,0 +1,7 @@
+id,record,claim,code_versions,run_config
+rain-total,Invented weather report,Yearly rain is 812 mm.,638bd33fcc8f5ea59463281f80dc6ec6346a4df9748bd85fa09c4ea85c9106b4,"{""smoothing"": 5}"
+rain-peak,Invented weather report,The wettest hour had 21 mm | 0.8 in.,3ff592c819be3a522b79284e776b4c323a6b0c0ed08316830890d02e1820aa1f,"{""smoothing"": 0, ""time_step_mode"": ""exact""}"
+wind-mean,Invented weather report,Mean wind is 4.1 m/s.,ab0d8e6f900004828a41f172efddbc51618712b68b460b468c31b7ead06f8139,"{""time_step_mode"": ""exact""}"
+wind-gust,Invented weather report,The strongest gust is 31 m/s.,97e7029a2b68d5d9ce15319bc6533aaaf15b1e4de89e57b2ea4b403e16191ffa,
+snow-depth,Invented weather report,Snow reached 40 cm.,,
+fog-hours,Invented weather report,There were 96 hours of fog.,638bd33fcc8f5ea59463281f80dc6ec6346a4df9748bd85fa09c4ea85c9106b4;ab0d8e6f900004828a41f172efddbc51618712b68b460b468c31b7ead06f8139,

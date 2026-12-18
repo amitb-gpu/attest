@@ -164,6 +164,31 @@ Expected headline for the `c3373b81` fixture: `REVIEW`
 passed, engine hash passed, budget check abstained
 (engine hit `max_iter`, decision_grade False).
 
+Find which claims rest on code with a known defect, and draft the notices:
+
+```sh
+python3 -m attest import-audit --dir tests/fixtures/synthetic --out /tmp/records.jsonl
+python3 -m attest impact --ledger /tmp/records.jsonl --defect S1 --out /tmp/impact
+cat /tmp/impact/IMPACT.md
+```
+
+`import-audit` reads four CSV files; `attest/audit_import.py` lists their
+columns. The example data is invented. Each claim gets one class per defect,
+from fixed rules:
+
+| Class | Meaning |
+|---|---|
+| `EXPOSED_ACTIVE` | The code has the defect, and a recorded setting shows it was active. |
+| `EXPOSED_REVIEW` | The code has the defect, and nothing recorded settles whether it was active. |
+| `EXPOSED_INACTIVE` | The code has the defect, and a recorded setting shows it was not active. |
+| `NOT_EXPOSED` | No code version behind the claim has the defect. |
+| `UNDETERMINED` | A code version behind the claim was not assessed for the defect. |
+| `UNTRACEABLE` | No known code version is recorded for the claim. |
+
+Exposure is not harm: a person still decides whether an active defect changes
+the claim. Records are kept in an append-only, hash-chained file, and every
+report quotes its head hash.
+
 Run the full test suite:
 
 ```sh

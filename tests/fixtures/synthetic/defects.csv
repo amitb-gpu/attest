@@ -1,0 +1,4 @@
+id,title,effect,active_when
+S1,Smoothing uses the wrong weight,Smoothed totals are too high.,smoothing > 0
+S2,Time step rounded to whole hours,Short events are missed.,"time_step_mode != ""exact"""
+S3,Two stations swapped in the labels,Values are reported for the wrong station.,

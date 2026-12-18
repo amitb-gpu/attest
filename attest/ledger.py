@@ -4,12 +4,21 @@ Verdict precedence for a headline:
   FAILED > REVIEW/UNRESOLVABLE > VERIFIED
 A missing provenance entry is REVIEW/UNRESOLVABLE, never FAILED
 on its own, and never VERIFIED by assumption.
+
+Two things live here:
+- Ledger: a snapshot of one run's check results (`attest check`).
+- The record log: code versions, claims and defects (`attest impact`),
+  one JSON object per line, append-only, each line hashed over the one
+  before it. The chain shows edits and reordering; it cannot show that
+  lines were cut from the end, so quote the head hash with any result.
 """
 from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import asdict, dataclass
+import os
+import re
+from dataclasses import asdict, dataclass, field
 
 
 @dataclass(frozen=True)
@@ -67,3 +76,130 @@ def build_ledger(run_id: str, results, notes=None) -> Ledger:
         checks=list(results),
         notes=list(notes or []),
     )
+
+
+STATUSES = ("PRESENT", "CHANGED", "FIXED", "NOT_APPLICABLE", "UNDETERMINED")
+GENESIS = "0" * 64
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # ids become file names
+_RULE = re.compile(r"\s*([A-Za-z_]\w*)\s*(==|!=|<=|>=|<|>)\s*(.+?)\s*")
+
+
+class LedgerError(ValueError):
+    """A record is malformed, or the record log does not verify."""
+
+
+def _need(ok, message):
+    if not ok:
+        raise LedgerError(message)
+
+
+def is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def parse_rule(rule: str):
+    """Split `field op literal` (the literal is JSON), e.g. `mode != "off"`."""
+    m = _RULE.fullmatch(rule)
+    _need(m, f"cannot read active_when rule: {rule!r}")
+    name, op, text = m.groups()
+    try:
+        literal = json.loads(text)
+    except ValueError:
+        raise LedgerError(f"active_when value must be JSON (quote strings): {rule!r}") from None
+    _need(isinstance(literal, (str, bool, int, float)), f"active_when value must be a scalar: {rule!r}")
+    _need(op in ("==", "!=") or is_number(literal), f"{op} needs a number: {rule!r}")
+    return name, op, literal
+
+
+@dataclass(frozen=True)
+class CodeVersion:
+    sha256: str
+    label: str = ""
+    date: str = ""
+
+    def __post_init__(self):
+        _need(_SHA256.fullmatch(self.sha256), f"not a lowercase sha256: {self.sha256!r}")
+
+
+@dataclass(frozen=True)
+class Claim:
+    id: str
+    record: str
+    text: str
+    code_versions: list = field(default_factory=list)
+    run_config: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        _need(_ID.fullmatch(self.id), f"bad claim id: {self.id!r}")
+        _need(isinstance(self.run_config, dict), f"{self.id}: run_config must be key-value settings")
+        for sha in self.code_versions:
+            _need(_SHA256.fullmatch(sha), f"{self.id}: not a lowercase sha256: {sha!r}")
+
+
+@dataclass(frozen=True)
+class Defect:
+    id: str
+    title: str
+    effect: str
+    status_by_version: dict = field(default_factory=dict)
+    active_when: str = ""
+
+    def __post_init__(self):
+        _need(_ID.fullmatch(self.id), f"bad defect id: {self.id!r}")
+        for sha, status in self.status_by_version.items():
+            _need(_SHA256.fullmatch(sha), f"{self.id}: not a lowercase sha256: {sha!r}")
+            _need(status in STATUSES, f"{self.id}: unknown status {status!r}")
+        if self.active_when:
+            parse_rule(self.active_when)
+
+
+RECORD_TYPES = {c.__name__: c for c in (CodeVersion, Claim, Defect)}
+
+
+def record_key(record):
+    return type(record).__name__, getattr(record, "id", None) or record.sha256
+
+
+def _entry_hash(entry: dict) -> str:
+    body = {k: entry[k] for k in ("seq", "prev", "type", "data")}
+    text = json.dumps(body, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def read_records(path: str):
+    """Verify the chain. Return ({(type, key): record}, head hash, length).
+
+    A later record with the same key replaces the earlier one in the result;
+    both stay in the file.
+    """
+    records, head, seq = {}, GENESIS, 0
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                entry = json.loads(line)
+                ok = entry["seq"] == seq and entry["prev"] == head and entry["hash"] == _entry_hash(entry)
+                _need(ok, "chain is broken")
+                record = RECORD_TYPES[entry["type"]](**entry["data"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise LedgerError(f"{path}, line {seq + 1}: not a valid record ({exc})") from None
+            records[record_key(record)] = record
+            head, seq = entry["hash"], seq + 1
+    return records, head, seq
+
+
+def append_records(path: str, new) -> int:
+    """Append records, never rewriting a line. Unchanged records are skipped."""
+    current, head, seq = read_records(path) if os.path.exists(path) else ({}, GENESIS, 0)
+    lines = []
+    for record in new:
+        if current.get(record_key(record)) == record:
+            continue
+        entry = {"seq": seq, "prev": head, "type": type(record).__name__, "data": asdict(record)}
+        entry["hash"] = head = _entry_hash(entry)
+        current[record_key(record)] = record
+        lines.append(json.dumps(entry, sort_keys=True, allow_nan=False) + "\n")
+        seq += 1
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write("".join(lines))
+    return len(lines)
