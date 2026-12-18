@@ -2,6 +2,7 @@
 
 python3 -m attest check --provenance X --history Y --engine-sha Z [--out ledger.json]
 python3 -m attest commit --ledger records.jsonl --id ID --record NAME --text CLAIM --code FILE --config run.json --artifact FILE
+python3 -m attest withdraw --ledger records.jsonl --id ID --reason TEXT
 python3 -m attest import-audit --dir FOLDER --out records.jsonl
 python3 -m attest impact --ledger records.jsonl (--defect ID ... | --all) --out FOLDER
 """
@@ -14,10 +15,10 @@ import sys
 from dataclasses import asdict
 
 from .audit_import import load_audit
-from .commit import build_commit
+from .commit import build_commit, utc_now
 from .checks.elsd import run_elsd_checks
 from .checks.impact import IMPACT_CLASSES, NEEDS_ERRATUM, overall_class, run_impact_checks
-from .ledger import LedgerError, append_records, build_ledger, read_records
+from .ledger import RECORD_TYPES, LedgerError, Withdrawal, append_records, build_ledger, read_records
 from .report import render_erratum, render_impact_markdown
 
 
@@ -37,6 +38,16 @@ def _commit(args) -> int:
     return 0
 
 
+def _withdraw(args) -> int:
+    if not os.path.exists(args.ledger):
+        raise LedgerError(f"no such log: {args.ledger}")
+    added = append_records(args.ledger, [Withdrawal(args.id, args.reason.strip(), utc_now())])
+    _, head, _ = read_records(args.ledger)
+    print(f"{args.id}: {'withdrawn' if added else 'already withdrawn, nothing added'}")
+    print(f"log head: {head}")
+    return 0
+
+
 def _import_audit(args) -> int:
     records, skipped = load_audit(args.dir)
     added = append_records(args.out, records)
@@ -48,16 +59,17 @@ def _import_audit(args) -> int:
 
 def _impact(args) -> int:
     records, head, _ = read_records(args.ledger)
-    by_type = {"CodeVersion": {}, "Claim": {}, "Defect": {}}
+    by_type = {kind: {} for kind in RECORD_TYPES}
     for (kind, key), record in records.items():
         by_type[kind][key] = record
-    claims, all_defects = list(by_type["Claim"].values()), by_type["Defect"]
+    withdrawn, all_defects = by_type["Withdrawal"], by_type["Defect"]
+    claims = [c for c in by_type["Claim"].values() if c.id not in withdrawn]
     wanted = list(all_defects) if args.all else list(dict.fromkeys(args.defect))
     unknown = [d for d in wanted if d not in all_defects]
     if unknown:
         raise LedgerError(f"no such defect in the ledger: {', '.join(unknown)}")
     if not claims or not wanted:
-        raise LedgerError("the ledger holds no claims or no defects")
+        raise LedgerError("the ledger holds no claims to classify, or no defects")
     if os.path.isdir(args.out) and os.listdir(args.out):
         raise LedgerError(f"{args.out} is not empty; old drafts could be mistaken for new ones")
 
@@ -70,11 +82,12 @@ def _impact(args) -> int:
             fh.write(text)
 
     os.makedirs(os.path.join(args.out, "errata"), exist_ok=True)
-    write("IMPACT.md", render_impact_markdown(claims, defects, by_claim, head))
+    write("IMPACT.md", render_impact_markdown(claims, defects, by_claim, head, withdrawn.values()))
     write("IMPACT.json", json.dumps({
         "ledger_head": head,
         "defects": wanted,
         "overall": overall,
+        "withdrawn": {w.id: w.reason for w in withdrawn.values()},
         "results": [asdict(r) for rs in by_claim.values() for r in rs],
     }, indent=2) + "\n")
     for c in claims:
@@ -83,6 +96,8 @@ def _impact(args) -> int:
             write(os.path.join("errata", f"{c.id}.md"), render_erratum(c, all_defects, exposed))
     for cls in IMPACT_CLASSES:
         print(f"{cls}: {list(overall.values()).count(cls)}")
+    if withdrawn:
+        print(f"withdrawn, not classified: {', '.join(withdrawn)}")
     return 0
 
 
@@ -107,6 +122,9 @@ def main(argv=None) -> int:
     com.add_argument("--artifact", action="append", default=[], help="result file; repeat for more")
     com.add_argument("--no-code", default="", metavar="REASON", help="why none of the tracked code was used")
     com.add_argument("--replace", action="store_true", help="correct an earlier claim; the old one stays in the log")
+    wdr = sub.add_parser("withdraw", help="take a claim out of the results; the log keeps it")
+    for name in ("ledger", "id", "reason"):
+        wdr.add_argument(f"--{name}", required=True)
     imp = sub.add_parser("import-audit", help="build ledger records from audit CSV files")
     imp.add_argument("--dir", required=True)
     imp.add_argument("--out", required=True)
@@ -118,7 +136,7 @@ def main(argv=None) -> int:
     act.add_argument("--out", required=True)
     args = ap.parse_args(argv)
 
-    commands = {"commit": _commit, "import-audit": _import_audit, "impact": _impact}
+    commands = {"commit": _commit, "withdraw": _withdraw, "import-audit": _import_audit, "impact": _impact}
     if args.cmd in commands:
         try:
             return commands[args.cmd](args)

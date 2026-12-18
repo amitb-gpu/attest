@@ -170,7 +170,19 @@ class Defect:
                 parse_rule(rule)
 
 
-RECORD_TYPES = {c.__name__: c for c in (CodeVersion, Claim, Defect)}
+@dataclass(frozen=True)
+class Withdrawal:
+    """Takes the claim with this id out of the results, for good. The claim stays in the log."""
+    id: str
+    reason: str
+    recorded_at: str = field(default="", compare=False)
+
+    def __post_init__(self):
+        _need(_ID.fullmatch(self.id), f"bad claim id: {self.id!r}")
+        _need(isinstance(self.reason, str) and self.reason.strip(), f"{self.id}: a withdrawal needs a reason")
+
+
+RECORD_TYPES = {c.__name__: c for c in (CodeVersion, Claim, Defect, Withdrawal)}
 
 
 def record_key(record):
@@ -210,7 +222,8 @@ def append_records(path: str, new, replace=True) -> int:
     A changed record replaces the earlier one for later readers, except that
     - a claim recorded by `attest commit` is replaced only by another commit;
     - with replace=False, a changed claim is an error and a code version
-      already on record keeps its label and date.
+      already on record keeps its label and date;
+    - a withdrawal is final, and a withdrawn claim cannot be changed.
     """
     with open(path, "a", encoding="utf-8") as fh:
         if fcntl:
@@ -221,6 +234,11 @@ def append_records(path: str, new, replace=True) -> int:
             old = current.get(record_key(record))
             if old == record or (old and not replace and isinstance(record, CodeVersion)):
                 continue
+            if isinstance(record, Withdrawal):
+                _need(("Claim", record.id) in current, f"no such claim in the log: {record.id}")
+                _need(not old, f"claim {record.id} is already withdrawn, for another reason")
+            if isinstance(record, Claim):
+                _need(("Withdrawal", record.id) not in current, f"claim {record.id} was withdrawn; use a new id")
             if old and isinstance(record, Claim):
                 _need(replace and (record.recorded_at or not old.recorded_at),
                       f"claim {record.id} is already recorded with other details")

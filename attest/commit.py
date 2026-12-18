@@ -12,6 +12,10 @@ from .ledger import Claim, CodeVersion, LedgerError, sha256_file
 _SECRET = re.compile(r"passw|secret|credential|(api|access|private)_?key|token$", re.IGNORECASE)
 
 
+def utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _pairs(pairs):
     out = dict(pairs)
     if len(out) != len(pairs):
@@ -98,7 +102,7 @@ def build_commit(claim_id, record, text, code=(), code_sha=(), label="", config=
                     f"{os.path.basename(source)} changed after {os.path.basename(result)} was written, so it may "
                     "not be the code that ran; if you know the right hash, give it with --code-sha")
 
-    now = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = now or utc_now()
     shas = list(dict.fromkeys([*(sha256_file(p) for p in code), *code_sha]))
     versions = [CodeVersion(sha, label, now) for sha in shas]
     return versions + [Claim(claim_id, record, text, shas, settings, no_code.strip(), hashes, now)]

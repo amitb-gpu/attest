@@ -183,6 +183,10 @@ python3 -m attest commit --ledger /tmp/my-records.jsonl \
   `active_when` rule must use the same names.
 - A committed claim can be corrected only with `--replace`, and the old one
   stays in the log. Runs that finish together can share a log on Linux and macOS.
+- `attest withdraw --ledger LOG --id ID --reason TEXT` takes a claim out of the
+  results, for example after splitting it in two. The log keeps the claim, and
+  every later report lists it with the reason. This is final: to bring the claim
+  back, record it under a new id.
 - The entry is as honest as the person who makes it. Attest cannot tell that
   the settings are the ones that were used.
 

@@ -32,7 +32,7 @@ def _cell(text) -> str:
     return _line(text).replace("|", "\\|")
 
 
-def render_impact_markdown(claims, defects, results_by_claim, ledger_head: str) -> str:
+def render_impact_markdown(claims, defects, results_by_claim, ledger_head: str, withdrawn=()) -> str:
     """results_by_claim: {claim id: [ImpactResult, one per defect]}"""
     overall = {c.id: overall_class(results_by_claim[c.id]) for c in claims}
     count = {k: list(overall.values()).count(k) for k in IMPACT_CLASSES}
@@ -57,6 +57,10 @@ def render_impact_markdown(claims, defects, results_by_claim, ledger_head: str) 
         ids = {k: ", ".join(r.defect_id for r in results_by_claim[c.id] if r.verdict == k) for k in NEEDS_ERRATUM}
         lines.append(f"| {_cell(c.id)} | {_cell(c.text)} | {_cell(c.record)} | {overall[c.id]} | "
                      f"{ids['EXPOSED_ACTIVE'] or '-'} | {ids['EXPOSED_REVIEW'] or '-'} |")
+    if withdrawn:
+        lines += ["", "## Withdrawn claims", "", "Not counted or classified above. The log keeps their records.", "",
+                  "| Claim | Reason | Withdrawn |", "|---|---|---|"]
+        lines += [f"| {_cell(w.id)} | {_cell(w.reason)} | {w.recorded_at or '-'} |" for w in withdrawn]
     lines += ["", "## Every claim and defect", "", "| Claim | Record | Defect | Class | Evidence |", "|---|---|---|---|---|"]
     for c in claims:
         for r in results_by_claim[c.id]:
