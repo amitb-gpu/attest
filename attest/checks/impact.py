@@ -66,6 +66,8 @@ def check_impact(claim, defect, known_versions) -> ImpactResult:
             code_version=CODE_VERSION, claim_id=claim.id, defect_id=defect.id, cited_field=cited,
         )
 
+    if claim.no_code:
+        return result("NOT_EXPOSED", f"the claim states that it used none of this code: {claim.no_code}")
     if not claim.code_versions:
         return result("UNTRACEABLE", "the claim has no code version")
     if not any(sha in known_versions for sha in claim.code_versions):

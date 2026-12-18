@@ -2,7 +2,8 @@
 
 ENGINE_INVENTORY.csv  sha256, version, earliest_mtime
 DEFECT_MATRIX.csv     sha256, defect, status (and row_type; only ENGINE rows are used)
-claims.csv            id, record, claim, code_versions (`;` between hashes), run_config (JSON)
+claims.csv            id, record, claim, code_versions (`;` between hashes), run_config (JSON),
+                      and optionally no_code (the reason we know no code was used)
 defects.csv           optional: id, title, effect, active_when
 
 Any other column or file is ignored, including file locations, line numbers
@@ -67,5 +68,5 @@ def load_audit(folder: str):
         except ValueError as exc:
             raise LedgerError(f"claims.csv: {r['id']}: run_config is not JSON ({exc})") from None
         hashes = [h.strip() for h in r["code_versions"].split(";") if h.strip()]
-        claims.append(Claim(r["id"], r["record"], r["claim"], hashes, config))
+        claims.append(Claim(r["id"], r["record"], r["claim"], hashes, config, (r.get("no_code") or "").strip()))
     return versions + defects + claims, skipped

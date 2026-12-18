@@ -2,8 +2,7 @@
 
 The audit is not public, so it lives in the untracked local_fixtures/ folder and
 these tests skip without it. expected_classes.csv holds the audit's own class for
-each claim; the importer never reads it. Its known_disagreement column gives the
-reason for a mismatch already reported. Such a claim shows as XFAIL, not as a pass.
+each claim; the importer never reads it.
 """
 import csv
 import json
@@ -43,12 +42,7 @@ def test_agrees_with_the_audit(audit, audit_class):
     rows = {i: r for i, r in expected.items() if r["audit_class"] == audit_class}
     assert rows
     wrong = {i: data["overall"][i] for i in rows if data["overall"][i] not in ALLOWED[audit_class]}
-    known = {i for i, r in rows.items() if r["known_disagreement"]}
-    assert set(wrong) == known, f"unexplained, or no longer wrong: {set(wrong) ^ known}"
-    if audit_class in ("AFFECTED", "POSSIBLY_AFFECTED"):
-        assert not wrong, "a miss can never be excused"
-    if wrong:
-        pytest.xfail(f"{len(wrong)} of {len(rows)} reported disagreements: {wrong}")
+    assert not wrong
 
 
 def test_inactive_always_cites_a_setting(audit):

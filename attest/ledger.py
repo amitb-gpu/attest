@@ -129,9 +129,12 @@ class Claim:
     text: str
     code_versions: list = field(default_factory=list)
     run_config: dict = field(default_factory=dict)
+    no_code: str = ""  # why we know the work used none of this code; empty if it did, or if unknown
 
     def __post_init__(self):
         _need(_ID.fullmatch(self.id), f"bad claim id: {self.id!r}")
+        _need(isinstance(self.no_code, str), f"{self.id}: no_code must be the reason, in words")
+        _need(not (self.no_code and self.code_versions), f"{self.id}: has both no_code and code versions")
         _need(isinstance(self.run_config, dict), f"{self.id}: run_config must be key-value settings")
         for sha in self.code_versions:
             _need(_SHA256.fullmatch(sha), f"{self.id}: not a lowercase sha256: {sha!r}")

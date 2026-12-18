@@ -18,6 +18,7 @@ EXPECTED = {  # claim: classes for S1, S2, S3
     "wind-mean": ("NOT_EXPOSED", "EXPOSED_INACTIVE", "NOT_EXPOSED"),
     "wind-gust": ("UNDETERMINED", "NOT_EXPOSED", "NOT_EXPOSED"),
     "snow-depth": ("UNTRACEABLE",) * 3,
+    "sun-hours": ("NOT_EXPOSED",) * 3,  # states that no code was used
     "fog-hours": ("EXPOSED_REVIEW", "EXPOSED_REVIEW", "NOT_EXPOSED"),
 }
 
@@ -103,6 +104,8 @@ def test_record_log_is_append_only_and_detects_edits(ledger):
 @pytest.mark.parametrize("make", [
     lambda: Claim("../escape", "r", "t"),
     lambda: Claim("c", "r", "t", ["abc123"]),
+    lambda: Claim("c", "r", "t", [A], {}, "no code was used"),  # contradicts itself
+    lambda: Claim("c", "r", "t", [], {}, True),                 # gives no reason
     lambda: Defect("X", "t", "e", {A: "MAYBE"}),
     lambda: Defect("X", "t", "e", {}, "mode != off"),
     lambda: Defect("X", "t", "e", {}, 'mode > "off"'),
@@ -128,6 +131,6 @@ def test_import_ignores_locations_lines_and_audit_conclusions(tmp_path):
     shutil.copytree(SYNTHETIC, folder)
     (folder / "expected_classes.csv").write_text("id,audit_class\nrain-total,SECRET-ANSWER\n")
     records, skipped = load_audit(str(folder))
-    assert skipped == 1 and len(records) == 4 + 3 + 6
+    assert skipped == 1 and len(records) == 4 + 3 + 7
     for word in ("ignored-location", "ignored-lines", "SECRET-ANSWER"):
         assert word not in repr(records)

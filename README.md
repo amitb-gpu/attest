@@ -181,9 +181,9 @@ from fixed rules:
 | `EXPOSED_ACTIVE` | The code has the defect, and a recorded setting shows it was active. |
 | `EXPOSED_REVIEW` | The code has the defect, and nothing recorded settles whether it was active. |
 | `EXPOSED_INACTIVE` | The code has the defect, and a recorded setting shows it was not active. |
-| `NOT_EXPOSED` | No code version behind the claim has the defect. |
+| `NOT_EXPOSED` | No code version behind the claim has the defect, or the claim states why it used none of this code. |
 | `UNDETERMINED` | A code version behind the claim was not assessed for the defect. |
-| `UNTRACEABLE` | No known code version is recorded for the claim. |
+| `UNTRACEABLE` | No known code version is recorded for the claim, and nothing says that none was used. |
 
 Exposure is not harm: a person still decides whether an active defect changes
 the claim. Records are kept in an append-only, hash-chained file, and every
