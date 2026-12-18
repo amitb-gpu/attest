@@ -20,6 +20,11 @@ import os
 import re
 from dataclasses import asdict, dataclass, field
 
+try:
+    import fcntl  # POSIX only: without it, do not append from two runs at once
+except ImportError:
+    fcntl = None
+
 
 @dataclass(frozen=True)
 class CheckResult:
@@ -82,7 +87,7 @@ STATUSES = ("PRESENT", "CHANGED", "FIXED", "NOT_APPLICABLE", "UNDETERMINED")
 GENESIS = "0" * 64
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # ids become file names
-_RULE = re.compile(r"\s*([A-Za-z_]\w*)\s*(==|!=|<=|>=|<|>)\s*(.+?)\s*")
+_RULE = re.compile(r"\s*([A-Za-z_][\w.]*)\s*(==|!=|<=|>=|<|>)\s*(.+?)\s*")
 
 
 class LedgerError(ValueError):
@@ -130,13 +135,15 @@ class Claim:
     code_versions: list = field(default_factory=list)
     run_config: dict = field(default_factory=dict)
     no_code: str = ""  # why we know the work used none of this code; empty if it did, or if unknown
+    artifacts: dict = field(default_factory=dict)  # result file name -> sha256
+    recorded_at: str = field(default="", compare=False)  # set by `attest commit`, when the result was made
 
     def __post_init__(self):
         _need(_ID.fullmatch(self.id), f"bad claim id: {self.id!r}")
         _need(isinstance(self.no_code, str), f"{self.id}: no_code must be the reason, in words")
         _need(not (self.no_code and self.code_versions), f"{self.id}: has both no_code and code versions")
         _need(isinstance(self.run_config, dict), f"{self.id}: run_config must be key-value settings")
-        for sha in self.code_versions:
+        for sha in [*self.code_versions, *self.artifacts.values()]:
             _need(_SHA256.fullmatch(sha), f"{self.id}: not a lowercase sha256: {sha!r}")
 
 
@@ -191,18 +198,30 @@ def read_records(path: str):
     return records, head, seq
 
 
-def append_records(path: str, new) -> int:
-    """Append records, never rewriting a line. Unchanged records are skipped."""
-    current, head, seq = read_records(path) if os.path.exists(path) else ({}, GENESIS, 0)
-    lines = []
-    for record in new:
-        if current.get(record_key(record)) == record:
-            continue
-        entry = {"seq": seq, "prev": head, "type": type(record).__name__, "data": asdict(record)}
-        entry["hash"] = head = _entry_hash(entry)
-        current[record_key(record)] = record
-        lines.append(json.dumps(entry, sort_keys=True, allow_nan=False) + "\n")
-        seq += 1
+def append_records(path: str, new, replace=True) -> int:
+    """Append records, never rewriting a line. Unchanged records are skipped.
+
+    A changed record replaces the earlier one for later readers, except that
+    - a claim recorded by `attest commit` is replaced only by another commit;
+    - with replace=False, a changed claim is an error and a code version
+      already on record keeps its label and date.
+    """
     with open(path, "a", encoding="utf-8") as fh:
+        if fcntl:
+            fcntl.flock(fh, fcntl.LOCK_EX)  # held until the file closes
+        current, head, seq = read_records(path)
+        lines = []
+        for record in new:
+            old = current.get(record_key(record))
+            if old == record or (old and not replace and isinstance(record, CodeVersion)):
+                continue
+            if old and isinstance(record, Claim):
+                _need(replace and (record.recorded_at or not old.recorded_at),
+                      f"claim {record.id} is already recorded with other details")
+            entry = {"seq": seq, "prev": head, "type": type(record).__name__, "data": asdict(record)}
+            entry["hash"] = head = _entry_hash(entry)
+            current[record_key(record)] = record
+            lines.append(json.dumps(entry, sort_keys=True, allow_nan=False) + "\n")
+            seq += 1
         fh.write("".join(lines))
     return len(lines)

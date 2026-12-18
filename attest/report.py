@@ -85,5 +85,10 @@ def render_erratum(claim, defects_by_id, results) -> str:
                   f"  - Evidence: {_line(r.evidence)}"]
     lines += ["", "## Code versions", ""]
     lines += [f"- `{sha}`" for sha in claim.code_versions]
+    if claim.artifacts:
+        lines += ["", "## Result files", ""]
+        lines += [f"- {_line(name)}: `{sha}`" for name, sha in claim.artifacts.items()]
+    if claim.recorded_at:
+        lines += ["", f"Code, settings and result files were recorded with `attest commit` at {claim.recorded_at}."]
     lines += ["", "Recommendation only: compare with the published record before use.", ""]
     return "\n".join(lines)

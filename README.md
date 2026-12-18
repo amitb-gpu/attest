@@ -164,6 +164,31 @@ Expected headline for the `c3373b81` fixture: `REVIEW`
 passed, engine hash passed, budget check abstained
 (engine hit `max_iter`, decision_grade False).
 
+Record the code, settings and files behind a result, at the end of the run:
+
+```sh
+python3 -m attest commit --ledger /tmp/my-records.jsonl \
+  --id h2o-run-1 --record "Draft report" --text "Error is 0.0357 kcal/mol" \
+  --code-sha 600b7727151147fb10e98f2e1bef4c17f5cf09c703d7f78479456b136fc57999 \
+  --config examples/fixtures/c3373b81_real_schema.json --skip note \
+  --artifact examples/fixtures/c3373b81_history_tail.csv
+```
+
+- Use `--code FILE` to hash the code itself. If that file changed after the
+  result was written, the commit is refused, because it may not be what ran.
+- Every value in the `--config` file goes into the log for good. Use `--skip NAME`
+  for anything private. Names that look like passwords or keys are refused.
+  File contents and folder paths are not recorded.
+- Nested settings get dotted names, such as `truncation.l1_kcal`. A defect's
+  `active_when` rule must use the same names.
+- A committed claim can be corrected only with `--replace`, and the old one
+  stays in the log. Runs that finish together can share a log on Linux and macOS.
+- The entry is as honest as the person who makes it. Attest cannot tell that
+  the settings are the ones that were used.
+
+When a defect is found later, `import-audit` adds it to the same log and
+`impact` classifies the committed claims.
+
 Find which claims rest on code with a known defect, and draft the notices:
 
 ```sh
@@ -172,7 +197,7 @@ python3 -m attest impact --ledger /tmp/records.jsonl --defect S1 --out /tmp/impa
 cat /tmp/impact/IMPACT.md
 ```
 
-`import-audit` reads four CSV files; `attest/audit_import.py` lists their
+`import-audit` reads up to four CSV files; `attest/audit_import.py` lists their
 columns. The example data is invented. Each claim gets one class per defect,
 from fixed rules:
 

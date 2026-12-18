@@ -2,7 +2,7 @@
 
 ENGINE_INVENTORY.csv  sha256, version, earliest_mtime
 DEFECT_MATRIX.csv     sha256, defect, status (and row_type; only ENGINE rows are used)
-claims.csv            id, record, claim, code_versions (`;` between hashes), run_config (JSON),
+claims.csv            optional, for claims not recorded with `attest commit`: id, record, claim, code_versions (`;` between hashes), run_config (JSON),
                       and optionally no_code (the reason we know no code was used)
 defects.csv           optional: id, title, effect, active_when
 
@@ -12,9 +12,9 @@ and the audit's own conclusions.
 from __future__ import annotations
 
 import csv
-import json
 import os
 
+from .commit import parse_settings, refuse_secrets
 from .ledger import Claim, CodeVersion, Defect, LedgerError
 
 
@@ -59,14 +59,15 @@ def load_audit(folder: str):
         ))
 
     claims, seen = [], set()
-    for r in _rows(folder, "claims.csv", ("id", "record", "claim", "code_versions", "run_config")):
+    for r in _rows(folder, "claims.csv", ("id", "record", "claim", "code_versions", "run_config"), True):
         if r["id"] in seen:
             raise LedgerError(f"claims.csv: duplicate id {r['id']}")
         seen.add(r["id"])
         try:
-            config = json.loads(r["run_config"] or "{}")
-        except ValueError as exc:
-            raise LedgerError(f"claims.csv: {r['id']}: run_config is not JSON ({exc})") from None
+            config = parse_settings(r["run_config"] or "{}")
+            refuse_secrets(config)
+        except LedgerError as exc:
+            raise LedgerError(f"claims.csv: {r['id']}: {exc}") from None
         hashes = [h.strip() for h in r["code_versions"].split(";") if h.strip()]
         claims.append(Claim(r["id"], r["record"], r["claim"], hashes, config, (r.get("no_code") or "").strip()))
     return versions + defects + claims, skipped

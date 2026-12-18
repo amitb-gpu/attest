@@ -1,6 +1,7 @@
 """Attest CLI.
 
 python3 -m attest check --provenance X --history Y --engine-sha Z [--out ledger.json]
+python3 -m attest commit --ledger records.jsonl --id ID --record NAME --text CLAIM --code FILE --config run.json --artifact FILE
 python3 -m attest import-audit --dir FOLDER --out records.jsonl
 python3 -m attest impact --ledger records.jsonl (--defect ID ... | --all) --out FOLDER
 """
@@ -13,10 +14,27 @@ import sys
 from dataclasses import asdict
 
 from .audit_import import load_audit
+from .commit import build_commit
 from .checks.elsd import run_elsd_checks
 from .checks.impact import IMPACT_CLASSES, NEEDS_ERRATUM, overall_class, run_impact_checks
 from .ledger import LedgerError, append_records, build_ledger, read_records
 from .report import render_erratum, render_impact_markdown
+
+
+def _commit(args) -> int:
+    records = build_commit(
+        args.id, args.record, args.text, args.code, args.code_sha, args.label, args.config,
+        args.set, args.skip, args.artifact, args.no_code)
+    claim = records[-1]
+    added = append_records(args.ledger, records, replace=args.replace)
+    _, head, _ = read_records(args.ledger)
+    print(f"{claim.id}: {'recorded' if added else 'already recorded, nothing added'}; "
+          f"{len(claim.code_versions)} code versions, {len(claim.run_config)} settings, "
+          f"{len(claim.artifacts)} result files")
+    print(f"log head: {head}")
+    if claim.code_versions and not claim.run_config:
+        print("no settings recorded: if this code has a defect, the claim can only come out as EXPOSED_REVIEW")
+    return 0
 
 
 def _import_audit(args) -> int:
@@ -77,6 +95,18 @@ def main(argv=None) -> int:
     chk.add_argument("--engine-sha", default="")
     chk.add_argument("--run-id", default="")
     chk.add_argument("--out", default=None)
+    com = sub.add_parser("commit", help="record the code, settings and files behind a result")
+    for name in ("ledger", "id", "record", "text"):
+        com.add_argument(f"--{name}", required=True)
+    com.add_argument("--code", action="append", default=[], help="file that ran; repeat for more")
+    com.add_argument("--code-sha", action="append", default=[], help="its sha256, if the run recorded it")
+    com.add_argument("--label", default="", help="version name for the code")
+    com.add_argument("--config", help="JSON file with the settings of the run")
+    com.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")
+    com.add_argument("--skip", action="append", default=[], metavar="NAME", help="setting to leave out of the log")
+    com.add_argument("--artifact", action="append", default=[], help="result file; repeat for more")
+    com.add_argument("--no-code", default="", metavar="REASON", help="why none of the tracked code was used")
+    com.add_argument("--replace", action="store_true", help="correct an earlier claim; the old one stays in the log")
     imp = sub.add_parser("import-audit", help="build ledger records from audit CSV files")
     imp.add_argument("--dir", required=True)
     imp.add_argument("--out", required=True)
@@ -88,9 +118,10 @@ def main(argv=None) -> int:
     act.add_argument("--out", required=True)
     args = ap.parse_args(argv)
 
-    if args.cmd in ("import-audit", "impact"):
+    commands = {"commit": _commit, "import-audit": _import_audit, "impact": _impact}
+    if args.cmd in commands:
         try:
-            return (_import_audit if args.cmd == "import-audit" else _impact)(args)
+            return commands[args.cmd](args)
         except (LedgerError, OSError) as exc:
             print(f"attest {args.cmd}: {exc}", file=sys.stderr)
             return 2
