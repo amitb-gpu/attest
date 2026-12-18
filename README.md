@@ -210,6 +210,12 @@ from fixed rules:
 | `UNDETERMINED` | A code version behind the claim was not assessed for the defect. |
 | `UNTRACEABLE` | No known code version is recorded for the claim, and nothing says that none was used. |
 
+A defect can have two rules, each comparing one recorded setting with a value.
+Use `active_when` if the setting decides the matter both ways, as in
+`smoothing > 0`. Use `possible_when` if the setting can only rule the defect
+out, as in `station in ["north", "south"]`: false clears it, and true leaves it
+at `EXPOSED_REVIEW`. With both, only `possible_when` can clear the defect.
+
 Exposure is not harm: a person still decides whether an active defect changes
 the claim. Records are kept in an append-only, hash-chained file, and every
 report quotes its head hash.

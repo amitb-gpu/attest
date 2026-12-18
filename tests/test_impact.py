@@ -77,6 +77,24 @@ def test_missing_evidence_never_clears_a_claim(versions, statuses, config, expec
     assert classify(versions, statuses, config).verdict == expected
 
 
+@pytest.mark.parametrize("active, possible, config, expected", [
+    ("", 'kind in ["x", "y"]', {"kind": "z"}, "EXPOSED_INACTIVE"),
+    ("", 'kind in ["x", "y"]', {"kind": "x"}, "EXPOSED_REVIEW"),  # possible is not proof
+    ("", 'kind in ["x", "y"]', {}, "EXPOSED_REVIEW"),
+    ("", 'kind in ["x", "y"]', {"kind": ["z"]}, "EXPOSED_REVIEW"),
+    ('kind == "x"', 'kind != "z"', {"kind": "x"}, "EXPOSED_ACTIVE"),
+    ('kind == "x"', 'kind != "z"', {"kind": "new"}, "EXPOSED_REVIEW"),  # neither rule settles it
+    ('kind == "x"', 'kind != "z"', {"kind": "z"}, "EXPOSED_INACTIVE"),
+    ('kind == "x"', "size > 1", {"kind": "new"}, "EXPOSED_REVIEW"),  # only possible_when can clear
+    ('kind == "x"', "size > 1", {"kind": "x", "size": 0}, "EXPOSED_ACTIVE"),  # rules disagree
+])
+def test_possible_when_can_clear_but_not_confirm(active, possible, config, expected):
+    defect = Defect("X", "t", "e", {A: "PRESENT"}, active, possible)
+    result = check_impact(Claim("c", "r", "t", [A], config), defect, {A})
+    assert result.verdict == expected
+    assert bool(result.cited_field) == (expected in ("EXPOSED_ACTIVE", "EXPOSED_INACTIVE"))
+
+
 def test_record_log_is_append_only_and_detects_edits(ledger):
     before = ledger.read_text()
     records, _ = load_audit(str(SYNTHETIC))
@@ -110,6 +128,8 @@ def test_record_log_is_append_only_and_detects_edits(ledger):
     lambda: Defect("X", "t", "e", {}, "mode != off"),
     lambda: Defect("X", "t", "e", {}, 'mode > "off"'),
     lambda: Defect("X", "t", "e", {}, "__import__('os')"),
+    lambda: Defect("X", "t", "e", {}, "", "kind in []"),
+    lambda: Defect("X", "t", "e", {}, "", "margin [1]"),
 ])
 def test_malformed_records_are_refused(make):
     with pytest.raises(LedgerError):

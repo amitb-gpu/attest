@@ -21,7 +21,8 @@ IMPACT_CLASSES = (
 NEEDS_ERRATUM = ("EXPOSED_ACTIVE", "EXPOSED_REVIEW")
 
 _OPS = {"==": operator.eq, "!=": operator.ne, "<": operator.lt,
-        "<=": operator.le, ">": operator.gt, ">=": operator.ge}
+        "<=": operator.le, ">": operator.gt, ">=": operator.ge,
+        "in": lambda value, names: value in names}
 
 
 @dataclass(frozen=True)
@@ -35,16 +36,18 @@ class ImpactResult(CheckResult):
 def evaluate_rule(rule: str, run_config: dict):
     """Return (True, False or None for unknown, evidence, field cited)."""
     if not rule:
-        return None, "the defect has no active_when rule", ""
+        return None, "the defect has no rule", ""
     name, op, literal = parse_rule(rule)
     value = run_config.get(name)
     if value is None:
         return None, f"run_config does not record {name}", ""
-    same_type = (is_number(value) and is_number(literal)) or type(value) is type(literal)
+    sample = literal[0] if op == "in" else literal
+    same_type = (is_number(value) and is_number(sample)) or type(value) is type(sample)
     if not same_type or (is_number(value) and not math.isfinite(value)):
         return None, f"run_config.{name} = {value!r} cannot be compared with `{rule}`", ""
     active = _OPS[op](value, literal)
-    return active, f"run_config.{name} = {value!r}, so `{rule}` is {str(active).lower()}", name
+    shown = f"{name} in [{len(literal)} names]" if op == "in" and len(literal) > 3 else rule
+    return active, f"run_config.{name} = {value!r}, so `{shown}` is {str(active).lower()}", name
 
 
 def _describe(statuses: dict) -> str:
@@ -84,10 +87,14 @@ def check_impact(claim, defect, known_versions) -> ImpactResult:
         return result("UNDETERMINED" if unsettled else "NOT_EXPOSED", found)
 
     active, why, cited = evaluate_rule(defect.active_when, claim.run_config)
-    if active is None:
-        return result("EXPOSED_REVIEW", f"{found}; {why}")
     if active:
         return result("EXPOSED_ACTIVE", f"{found}; {why}", cited)
+    if defect.possible_when:
+        active, why, cited = evaluate_rule(defect.possible_when, claim.run_config)
+        if active:
+            return result("EXPOSED_REVIEW", f"{found}; {why}, so the defect may have been active")
+    if active is None:
+        return result("EXPOSED_REVIEW", f"{found}; {why}")
     return result("UNDETERMINED" if unsettled else "EXPOSED_INACTIVE", f"{found}; {why}", cited)
 
 

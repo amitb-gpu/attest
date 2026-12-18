@@ -4,7 +4,7 @@ ENGINE_INVENTORY.csv  sha256, version, earliest_mtime
 DEFECT_MATRIX.csv     sha256, defect, status (and row_type; only ENGINE rows are used)
 claims.csv            optional, for claims not recorded with `attest commit`: id, record, claim, code_versions (`;` between hashes), run_config (JSON),
                       and optionally no_code (the reason we know no code was used)
-defects.csv           optional: id, title, effect, active_when
+defects.csv           optional: id, title, effect, active_when, and optionally possible_when
 
 Any other column or file is ignored, including file locations, line numbers
 and the audit's own conclusions.
@@ -55,7 +55,7 @@ def load_audit(folder: str):
         a = about.get(defect_id, {})
         defects.append(Defect(
             defect_id, a.get("title") or defect_id, a.get("effect") or "(effect not recorded)",
-            by_version, a.get("active_when") or "",
+            by_version, a.get("active_when") or "", a.get("possible_when") or "",
         ))
 
     claims, seen = [], set()

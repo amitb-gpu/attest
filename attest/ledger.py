@@ -87,7 +87,7 @@ STATUSES = ("PRESENT", "CHANGED", "FIXED", "NOT_APPLICABLE", "UNDETERMINED")
 GENESIS = "0" * 64
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # ids become file names
-_RULE = re.compile(r"\s*([A-Za-z_][\w.]*)\s*(==|!=|<=|>=|<|>)\s*(.+?)\s*")
+_RULE = re.compile(r"\s*([A-Za-z_][\w.]*)\s*(==|!=|<=|>=|<|>|\bin\b)\s*(.+?)\s*")
 
 
 class LedgerError(ValueError):
@@ -104,15 +104,19 @@ def is_number(value) -> bool:
 
 
 def parse_rule(rule: str):
-    """Split `field op literal` (the literal is JSON), e.g. `mode != "off"`."""
+    """Split `field op literal` (the literal is JSON), e.g. `mode != "off"` or `name in ["a", "b"]`."""
     m = _RULE.fullmatch(rule)
-    _need(m, f"cannot read active_when rule: {rule!r}")
+    _need(m, f"cannot read rule: {rule!r}")
     name, op, text = m.groups()
     try:
         literal = json.loads(text)
     except ValueError:
-        raise LedgerError(f"active_when value must be JSON (quote strings): {rule!r}") from None
-    _need(isinstance(literal, (str, bool, int, float)), f"active_when value must be a scalar: {rule!r}")
+        raise LedgerError(f"rule value must be JSON (quote strings): {rule!r}") from None
+    if op == "in":
+        ok = isinstance(literal, list) and literal and all(isinstance(x, str) for x in literal)
+        _need(ok, f"`in` needs a list of strings: {rule!r}")
+        return name, op, literal
+    _need(isinstance(literal, (str, bool, int, float)), f"rule value must be a scalar: {rule!r}")
     _need(op in ("==", "!=") or is_number(literal), f"{op} needs a number: {rule!r}")
     return name, op, literal
 
@@ -153,15 +157,17 @@ class Defect:
     title: str
     effect: str
     status_by_version: dict = field(default_factory=dict)
-    active_when: str = ""
+    active_when: str = ""    # true: the defect was active; false: it was not
+    possible_when: str = ""  # false: it was not active; true: it may have been. If set, only this can clear it
 
     def __post_init__(self):
         _need(_ID.fullmatch(self.id), f"bad defect id: {self.id!r}")
         for sha, status in self.status_by_version.items():
             _need(_SHA256.fullmatch(sha), f"{self.id}: not a lowercase sha256: {sha!r}")
             _need(status in STATUSES, f"{self.id}: unknown status {status!r}")
-        if self.active_when:
-            parse_rule(self.active_when)
+        for rule in (self.active_when, self.possible_when):
+            if rule:
+                parse_rule(rule)
 
 
 RECORD_TYPES = {c.__name__: c for c in (CodeVersion, Claim, Defect)}
